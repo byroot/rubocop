@@ -87,13 +87,13 @@ module RuboCop
             return
           end
 
-          inspect(node, block_argument, condition, return_value, range)
+          inspect_node(node, block_argument, condition, return_value, range)
         end
         alias on_csend on_send
 
         private
 
-        def inspect(node, block_argument_node, condition_node, return_value_node, range)
+        def inspect_node(node, block_argument_node, condition_node, return_value_node, range)
           return unless returns_block_argument?(block_argument_node, return_value_node)
           return if condition_node.parent.elsif?
 

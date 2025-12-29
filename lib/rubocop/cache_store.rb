@@ -5,6 +5,10 @@ require 'json'
 module RuboCop
   # @api private
   class CacheStore
+    NON_CHANGING = %i[color format formatters out debug display_time fail_level
+                      fix_layout autocorrect safe_autocorrect autocorrect_all
+                      cache fail_fast stdin parallel].freeze
+
     class << self
       def source_checksum
         @source_checksum ||= begin
@@ -52,9 +56,73 @@ module RuboCop
     end
 
     def initialize(options, config_store, cache_root_override = nil)
+      @relevant_options_digest = relevant_options_digest(options)
       cache_root_override ||= options[:cache_root] if options[:cache_root]
       rubocop_cache_dir = ResultCache.cache_root(config_store, cache_root_override)
-      
+      root_key = Digest::SHA1.hexdigest(config_store.for_pwd.loaded_path)
+      @path = File.join(rubocop_cache_dir, "#{root_key}.json")
+      load
+      @teams_offenses = {}.compare_by_identity
+    end
+
+    def lookup(team, file)
+      team_offenses = lookup_team(team)
+      team_offenses[file]
+    end
+
+    def store(team, file, offenses)
+      team_offenses = lookup_team(team)
+      team_offenses[file] = offenses
+    end
+
+    def persist
+      atomic_write(@path, JSON.dump(@data))
+    end
+
+    private
+
+    def atomic_write(path, content)
+      # TODO: error handling
+      tmp_path = "#{@path}.#{rand(1_000_000)}"
+      File.open(tmp_path, File::RDWR | File::CREAT | File::EXCL | File::SHARE_DELETE) do |f|
+        f.write(content)
+      end
+      File.rename(tmp_path, path)
+    end
+
+    def lookup_team(team)
+      @teams_offenses.fetch(team) do
+        data = @data[team.loaded_path]
+        checksum = team.external_dependency_checksum
+        if data.nil? || data["checksum"] != checksum
+          data = @data[team.loaded_path] = {
+            "checksum" => checksum,
+            "offenses" => {},
+          }
+        end
+        @teams_offenses[team] = data["offenses"]
+      end
+    end
+
+    def load
+      @data = begin
+        JSON.load_file(@path)
+      rescue SystemCallError
+        {}
+      end
+
+      if @data["relevant_options_digest"] != @relevant_options_digest
+        @data.clear
+        @data["relevant_options_digest"] = @relevant_options_digest
+      end
+    end
+
+    # Return a hash of the options given at invocation, minus the ones that have
+    # no effect on which offenses and disabled line ranges are found, and thus
+    # don't affect caching.
+    def relevant_options_digest(options)
+      options = options.reject { |key, _| NON_CHANGING.include?(key) }
+      options.to_s.gsub(/[^a-z]+/i, '_')
     end
   end
 end

@@ -69,6 +69,10 @@ module RuboCop
         validate_config
       end
 
+      def loaded_path
+        @config.loaded_path
+      end
+
       def autocorrect?
         @options[:autocorrect]
       end

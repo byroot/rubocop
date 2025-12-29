@@ -62,6 +62,7 @@ module RuboCop
       @errors = []
       @warnings = []
       @aborting = false
+      @cache = CacheStore.new(@options, @config_store)
     end
 
     def run(paths)
@@ -73,8 +74,6 @@ module RuboCop
       if @options[:list_target_files]
         list_files(target_files)
       else
-        cache = CacheStore.new()
-        warm_cache(target_files) if @options[:parallel]
         inspect_files(target_files)
       end
     rescue Interrupt
@@ -127,10 +126,7 @@ module RuboCop
       # OPTIMIZE: Calling `ResultCache.cleanup` takes time. This optimization
       # mainly targets editors that integrates RuboCop. When RuboCop is run
       # by an editor, it should be inspecting only one file.
-      if files.size > 1 && cached_run?
-        ResultCache.cleanup(@config_store, @options[:debug], @options[:cache_root])
-      end
-
+      @cache.persist if cached_run?
       formatter_set.finished(inspected_files.freeze)
       formatter_set.close_output_files
     end
@@ -180,22 +176,19 @@ module RuboCop
     end
 
     def file_offense_cache(file)
-      config = @config_store.for_file(file)
-      cache = cached_result(file, standby_team(config)) if cached_run?
-
-      if cache&.valid?
-        offenses = cache.load
-        # If we're running --autocorrect and the cache says there are
-        # offenses, we need to actually inspect the file. If the cache shows no
-        # offenses, we're good.
-        real_run_needed = @options[:autocorrect] && offenses.any?
-      else
-        real_run_needed = true
+      team = standby_team(@config_store.for_file(file))
+      offenses = if cached_run?
+        @cache.lookup(team, file)
       end
+
+      # If we're running --autocorrect and the cache says there are
+      # offenses, we need to actually inspect the file. If the cache shows no
+      # offenses, we're good.
+      real_run_needed = offenses.nil? || (@options[:autocorrect] && offenses.any?)
 
       if real_run_needed
         offenses = yield
-        save_in_cache(cache, offenses)
+        @cache.store(team, file, offenses)
       end
 
       offenses

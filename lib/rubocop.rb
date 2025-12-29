@@ -776,6 +776,7 @@ require_relative 'rubocop/cop/team'
 require_relative 'rubocop/formatter'
 
 require_relative 'rubocop/cached_data'
+require_relative 'rubocop/cache_store'
 require_relative 'rubocop/config'
 require_relative 'rubocop/config_loader_resolver'
 require_relative 'rubocop/config_loader'
