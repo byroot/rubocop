@@ -73,6 +73,7 @@ module RuboCop
       if @options[:list_target_files]
         list_files(target_files)
       else
+        cache = CacheStore.new()
         warm_cache(target_files) if @options[:parallel]
         inspect_files(target_files)
       end
