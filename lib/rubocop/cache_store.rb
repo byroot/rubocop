@@ -9,6 +9,12 @@ module RuboCop
                       fix_layout autocorrect safe_autocorrect autocorrect_all
                       cache fail_fast stdin parallel].freeze
 
+    DL_EXTENSIONS = ::RbConfig::CONFIG
+                    .values_at('DLEXT', 'DLEXT2')
+                    .reject { |ext| !ext || ext.empty? }
+                    .map    { |ext| ".#{ext}" }
+                    .freeze
+
     class << self
       def source_checksum
         @source_checksum ||= begin
@@ -76,7 +82,7 @@ module RuboCop
     end
 
     def persist
-      atomic_write(@path, JSON.dump(@data))
+      atomic_write(@path, JSON.generate(@data))
     end
 
     private
@@ -111,9 +117,13 @@ module RuboCop
         {}
       end
 
-      if @data["relevant_options_digest"] != @relevant_options_digest
-        @data.clear
-        @data["relevant_options_digest"] = @relevant_options_digest
+      if @data["relevant_options_digest"] != @relevant_options_digest ||
+        @data["source_checksum"] != self.class.source_checksum
+
+        @data = {
+          "source_checksum" => self.class.source_checksum,
+          "relevant_options_digest" => @relevant_options_digest,
+        }
       end
     end
 
