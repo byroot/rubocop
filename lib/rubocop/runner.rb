@@ -103,17 +103,41 @@ module RuboCop
       puts 'Running parallel inspection' if @options[:debug]
       %i[autocorrect safe_autocorrect].each { |opt| @options[opt] = false }
 
-      uncached_files = target_files.reject { |f| cached_offenses?(f) }
+      teams = target_files.map { |f| standby_team(@config_store.for_file(f)) }
+      results = Parallel.map_with_index(target_files) do |target_file, index|
+        revalidate_cache_for(target_file, teams[index])
+      end
 
-      Parallel.map(uncached_files) do |target_file|
-        offenses = compute_file_offenses(target_file)
-        [target_file, CachedData.new(target_file).dump(offenses)]
-      end.each do |target_file, offenses|
-        team = standby_team(@config_store.for_file(target_file))
-        @cache.store(team, target_file, offenses)
+      target_files.each_with_index do |target_file, index|
+        result = results[index]
+        team = teams[index]
+
+        if result
+          @cache.store(team, target_file, *result)
+        end
       end
     ensure
       @options = saved_options
+    end
+
+    def revalidate_cache_for(target_file, team)
+      cached_checksum, cached_offenses = @cache.lookup(team, target_file)
+      current_checksum = file_checksum(target_file)
+
+      if cached_checksum != current_checksum
+        [current_checksum, CachedData.new(target_file).dump(compute_file_offenses(target_file))]
+      end
+    end
+
+    def file_checksum(file)
+      digester = Digest::SHA1.new
+      digester.file(file)
+      digester << File.stat(file).mode.to_s(8)
+      digester.hexdigest
+    rescue Errno::ENOENT
+      # Spurious files that come and go should not cause a crash, at least not
+      # here.
+      '_'
     end
 
     def find_target_files(paths)
@@ -209,12 +233,8 @@ module RuboCop
 
     def cached_offenses(file, team = standby_team(@config_store.for_file(file)))
       if (data = @cache.lookup(team, file))
-        CachedData.new(file).load(data)
+        CachedData.new(file).load(data[1])
       end
-    end
-
-    def cached_offenses?(file, team = standby_team(@config_store.for_file(file)))
-      !!@cache.lookup(team, file)
     end
 
     def add_redundant_disables(file, offenses, source)

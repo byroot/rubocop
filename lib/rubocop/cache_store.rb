@@ -67,7 +67,7 @@ module RuboCop
       rubocop_cache_dir = ResultCache.cache_root(config_store, cache_root_override)
       root_key = Digest::SHA1.hexdigest(config_store.for_pwd.loaded_path)
       @path = File.join(rubocop_cache_dir, "#{root_key}.json")
-      @teams_offenses = {}.compare_by_identity
+      @teams_files = {}.compare_by_identity
     end
 
     def load
@@ -92,9 +92,9 @@ module RuboCop
       team_offenses[file]
     end
 
-    def store(team, file, offenses)
+    def store(team, file, digest, offenses)
       team_offenses = lookup_team(team)
-      team_offenses[file] = offenses
+      team_offenses[file] = [digest, offenses]
     end
 
     def persist
@@ -113,16 +113,18 @@ module RuboCop
     end
 
     def lookup_team(team)
-      @teams_offenses.fetch(team) do
+      @teams_files.fetch(team) do
         data = @data[team.loaded_path]
         checksum = team.external_dependency_checksum
-        if data.nil? || data["checksum"] != checksum
+        signature = team.signature
+        if data.nil? || data["checksum"] != checksum || data["signature"] != signature
           data = @data[team.loaded_path] = {
             "checksum" => checksum,
-            "offenses" => {},
+            "signature" => signature,
+            "files" => {},
           }
         end
-        @teams_offenses[team] = data["offenses"]
+        @teams_files[team] = data["files"]
       end
     end
 

@@ -73,6 +73,10 @@ module RuboCop
         @config.loaded_path
       end
 
+      def signature
+        @config.signature
+      end
+
       def autocorrect?
         @options[:autocorrect]
       end

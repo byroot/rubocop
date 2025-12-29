@@ -59,11 +59,6 @@ module RuboCop
       else
         Parser::Source::Range.new(source_buffer, begin_pos, end_pos)
       end
-    rescue => e
-      p @filename
-      p e
-      p offense
-      raise
     end
 
     # Delay creation until needed. Some type of offenses will have no buffer associated with them
