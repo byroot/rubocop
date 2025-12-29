@@ -104,8 +104,14 @@ module RuboCop
       %i[autocorrect safe_autocorrect].each { |opt| @options[opt] = false }
 
       teams = target_files.map { |f| standby_team(@config_store.for_file(f)) }
-      results = Parallel.map_with_index(target_files) do |target_file, index|
-        revalidate_cache_for(target_file, teams[index])
+      results = if @options[:parallel]
+        Parallel.map_with_index(target_files) do |target_file, index|
+          revalidate_cache_for(target_file, teams[index])
+        end
+      else
+        target_files.map.with_index do |target_file, index|
+          revalidate_cache_for(target_file, teams[index])
+        end
       end
 
       target_files.each_with_index do |target_file, index|
