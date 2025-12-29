@@ -74,6 +74,7 @@ module RuboCop
       if @options[:list_target_files]
         list_files(target_files)
       else
+        warm_cache(target_files) if cached_run?
         inspect_files(target_files)
       end
     rescue Interrupt
@@ -93,6 +94,7 @@ module RuboCop
     # Warms up the RuboCop cache by forking a suitable number of RuboCop
     # instances that each inspects its allotted group of files.
     def warm_cache(target_files)
+      @cache.load
       saved_options = @options.dup
       if target_files.length <= 1
         puts 'Skipping parallel inspection: only a single file needs inspection' if @options[:debug]
@@ -100,7 +102,16 @@ module RuboCop
       end
       puts 'Running parallel inspection' if @options[:debug]
       %i[autocorrect safe_autocorrect].each { |opt| @options[opt] = false }
-      Parallel.each(target_files) { |target_file| file_offenses(target_file) }
+
+      uncached_files = target_files.reject { |f| cached_offenses?(f) }
+
+      Parallel.map(uncached_files) do |target_file|
+        offenses = compute_file_offenses(target_file)
+        [target_file, CachedData.new(target_file).dump(offenses)]
+      end.each do |target_file, offenses|
+        team = standby_team(@config_store.for_file(target_file))
+        @cache.store(team, target_file, offenses)
+      end
     ensure
       @options = saved_options
     end
@@ -165,10 +176,14 @@ module RuboCop
 
     def file_offenses(file)
       file_offense_cache(file) do
-        source, offenses = do_inspection_loop(file)
-        offenses = add_redundant_disables(file, offenses.compact.sort, source)
-        offenses.sort.reject(&:disabled?).freeze
+        compute_file_offenses(file)
       end
+    end
+
+    def compute_file_offenses(file)
+      source, offenses = do_inspection_loop(file)
+      offenses = add_redundant_disables(file, offenses.compact.sort, source)
+      offenses.sort.reject(&:disabled?).freeze
     end
 
     def cached_result(file, team)
@@ -177,9 +192,7 @@ module RuboCop
 
     def file_offense_cache(file)
       team = standby_team(@config_store.for_file(file))
-      offenses = if cached_run?
-        @cache.lookup(team, file)
-      end
+      offenses = cached_offenses(file, team) if cached_run?
 
       # If we're running --autocorrect and the cache says there are
       # offenses, we need to actually inspect the file. If the cache shows no
@@ -188,10 +201,20 @@ module RuboCop
 
       if real_run_needed
         offenses = yield
-        @cache.store(team, file, offenses)
+        @cache.store(team, file, CachedData.new(file).dump(offenses))
       end
 
       offenses
+    end
+
+    def cached_offenses(file, team = standby_team(@config_store.for_file(file)))
+      if (data = @cache.lookup(team, file))
+        CachedData.new(file).load(data)
+      end
+    end
+
+    def cached_offenses?(file, team = standby_team(@config_store.for_file(file)))
+      !!@cache.lookup(team, file)
     end
 
     def add_redundant_disables(file, offenses, source)

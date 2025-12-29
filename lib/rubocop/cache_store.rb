@@ -67,8 +67,24 @@ module RuboCop
       rubocop_cache_dir = ResultCache.cache_root(config_store, cache_root_override)
       root_key = Digest::SHA1.hexdigest(config_store.for_pwd.loaded_path)
       @path = File.join(rubocop_cache_dir, "#{root_key}.json")
-      load
       @teams_offenses = {}.compare_by_identity
+    end
+
+    def load
+      @data = begin
+        JSON.load_file(@path)
+      rescue SystemCallError
+        {}
+      end
+
+      if @data["relevant_options_digest"] != @relevant_options_digest ||
+        @data["source_checksum"] != self.class.source_checksum
+
+        @data = {
+          "source_checksum" => self.class.source_checksum,
+          "relevant_options_digest" => @relevant_options_digest,
+        }
+      end
     end
 
     def lookup(team, file)
@@ -82,7 +98,7 @@ module RuboCop
     end
 
     def persist
-      atomic_write(@path, JSON.generate(@data))
+      atomic_write(@path, JSON.generate(@data, strict: true))
     end
 
     private
@@ -107,23 +123,6 @@ module RuboCop
           }
         end
         @teams_offenses[team] = data["offenses"]
-      end
-    end
-
-    def load
-      @data = begin
-        JSON.load_file(@path)
-      rescue SystemCallError
-        {}
-      end
-
-      if @data["relevant_options_digest"] != @relevant_options_digest ||
-        @data["source_checksum"] != self.class.source_checksum
-
-        @data = {
-          "source_checksum" => self.class.source_checksum,
-          "relevant_options_digest" => @relevant_options_digest,
-        }
       end
     end
 
