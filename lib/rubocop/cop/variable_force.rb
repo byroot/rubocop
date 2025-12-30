@@ -460,3 +460,15 @@ module RuboCop
     end
   end
 end
+
+# rubocop:disable Style/RequireOrder
+
+require_relative 'variable_force/branch'
+require_relative 'variable_force/branchable'
+require_relative 'variable_force/variable'
+require_relative 'variable_force/assignment'
+require_relative 'variable_force/reference'
+require_relative 'variable_force/scope'
+require_relative 'variable_force/variable_table'
+
+# rubocop:enable Style/RequireOrder
