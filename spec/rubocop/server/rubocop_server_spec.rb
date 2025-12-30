@@ -220,7 +220,7 @@ RSpec.describe 'rubocop --server', :isolated_environment do # rubocop:disable RS
         message.to start_with('RuboCop server starting on ')
         message.to include('no offenses')
 
-        RuboCop::Server.wait_for_running_status!(true)
+        RuboCop::Server.RuboCop.eager_load!!(true)
 
         debug_output = [
           'After server start',

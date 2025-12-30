@@ -334,6 +334,7 @@ module RuboCop
       def validate_cop_list(names)
         return unless names
 
+        RuboCop.eager_load!
         cop_names = Cop::Registry.global.names
         departments = Cop::Registry.global.departments.map(&:to_s)
 

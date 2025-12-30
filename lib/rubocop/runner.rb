@@ -100,6 +100,7 @@ module RuboCop
       end
       puts 'Running parallel inspection' if @options[:debug]
       %i[autocorrect safe_autocorrect].each { |opt| @options[opt] = false }
+      RuboCop.eager_load!
       Parallel.each(target_files) { |target_file| file_offenses(target_file) }
     ensure
       @options = saved_options
@@ -117,12 +118,16 @@ module RuboCop
     end
 
     def inspect_files(files)
+      p [:inspect, files]
       inspected_files = []
 
+      p [:started]
       formatter_set.started(files)
 
-      each_inspected_file(files) { |file| inspected_files << file }
+      p [:each]
+      each_inspected_file(files) { |file| p(file); inspected_files << file }
     ensure
+      p $!
       # OPTIMIZE: Calling `ResultCache.cleanup` takes time. This optimization
       # mainly targets editors that integrates RuboCop. When RuboCop is run
       # by an editor, it should be inspecting only one file.
@@ -154,6 +159,7 @@ module RuboCop
     end
 
     def process_file(file)
+      p [:process, file]
       file_started(file)
       offenses = file_offenses(file)
     rescue InfiniteCorrectionLoop => e
@@ -168,6 +174,7 @@ module RuboCop
 
     def file_offenses(file)
       file_offense_cache(file) do
+        RuboCop.eager_load!
         source, offenses = do_inspection_loop(file)
         offenses = add_redundant_disables(file, offenses.compact.sort, source)
         offenses.sort.reject(&:disabled?).freeze
@@ -194,7 +201,10 @@ module RuboCop
 
       if real_run_needed
         offenses = yield
+        p [:cache_miss, offenses]
         save_in_cache(cache, offenses)
+      else
+        p [:cache_hit]
       end
 
       offenses
