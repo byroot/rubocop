@@ -32,6 +32,8 @@ module RuboCop
         $PROGRAM_NAME = "rubocop --server #{Cache.project_dir}"
 
         require_relative '../../rubocop'
+        RuboCop.eager_load!
+
         start_server(host, port)
 
         return unless server_mode?
